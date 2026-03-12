@@ -1,0 +1,537 @@
+-- ╔══════════════════════════════════════════╗
+-- ║   ESCAPE TSUNAMI GOD MODE v5.1           ║
+-- ║   By Alfian • Fix GUI Delta HP           ║
+-- ╚══════════════════════════════════════════╝
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local CoreGui          = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- ══════════════════════════════════
+-- GUI parent ke CoreGui biar tidak
+-- kena reset dan pasti muncul di HP
+-- ══════════════════════════════════
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Hapus GUI lama kalau ada
+pcall(function()
+    if CoreGui:FindFirstChild("KebalGUI") then
+        CoreGui.KebalGUI:Destroy()
+    end
+    if PlayerGui:FindFirstChild("KebalGUI") then
+        PlayerGui.KebalGUI:Destroy()
+    end
+end)
+
+-- Coba parent ke CoreGui dulu (lebih stabil di executor)
+-- Kalau gagal, fallback ke PlayerGui
+local GuiParent = PlayerGui
+pcall(function()
+    local test = Instance.new("ScreenGui")
+    test.Parent = CoreGui
+    test:Destroy()
+    GuiParent = CoreGui
+end)
+
+local Config = {
+    GodMode   = false,
+    InfJump   = false,
+    SpeedHack = false,
+    NoClip    = false,
+    FlyMode   = false,
+    WalkSpeed = 16,
+    JumpPower = 50,
+    FlySpeed  = 60,
+}
+
+local lastSafePos  = Vector3.new(0, 50, 0)
+local godLoopAlive = false
+
+-- ══════════════════════════════════
+--   GOD MODE LOOP — PALING AGRESIF
+-- ══════════════════════════════════
+local function GodLoop()
+    if godLoopAlive then return end
+    godLoopAlive = true
+
+    task.spawn(function()
+        while godLoopAlive do
+            pcall(function()
+                local char = LocalPlayer.Character
+                if not char then return end
+
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                local hrp = char:FindFirstChild("HumanoidRootPart")
+
+                if hum then
+                    hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+                    hum.MaxHealth = math.huge
+                    hum.Health    = math.huge
+                end
+
+                if hrp then
+                    if hrp.Position.Y < -100 then
+                        hrp.CFrame = CFrame.new(lastSafePos + Vector3.new(0, 10, 0))
+                    elseif hrp.Position.Y > 0 then
+                        lastSafePos = hrp.Position
+                    end
+                end
+
+                -- Matikan semua part berbahaya
+                for _, v in ipairs(workspace:GetDescendants()) do
+                    if v:IsA("BasePart") then
+                        local n = v.Name:lower()
+                        if n:find("water") or n:find("wave") or n:find("tsunami")
+                        or n:find("kill")  or n:find("flood") or n:find("lava")
+                        or n:find("void")  or n:find("drown") or n:find("sea")
+                        or n:find("death") or n:find("liquid") or n:find("damage") then
+                            v.CanTouch   = false
+                            v.CanCollide = false
+                        end
+                    end
+                end
+            end)
+
+            task.wait()
+        end
+    end)
+end
+
+local function StopGodLoop()
+    godLoopAlive = false
+    pcall(function()
+        local char = LocalPlayer.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+            hum.MaxHealth = 100
+            hum.Health    = 100
+        end
+    end)
+end
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    task.wait(0.3)
+    if Config.GodMode then
+        local hum = char:WaitForChild("Humanoid", 5)
+        if hum then
+            pcall(function()
+                hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+                hum.MaxHealth = math.huge
+                hum.Health    = math.huge
+            end)
+        end
+    end
+    if Config.SpeedHack then
+        local hum = char:WaitForChild("Humanoid", 5)
+        if hum then
+            hum.WalkSpeed = Config.WalkSpeed
+            hum.JumpPower = Config.JumpPower
+        end
+    end
+end)
+
+-- ══════════════════════════════════
+--       FLY MODE
+-- ══════════════════════════════════
+local flyConn  = nil
+local flyItems = {}
+
+local function CleanFly()
+    if flyConn then pcall(function() flyConn:Disconnect() end); flyConn = nil end
+    for _, v in ipairs(flyItems) do pcall(function() v:Destroy() end) end
+    flyItems = {}
+end
+
+local function StartFly()
+    CleanFly()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+
+    hum.PlatformStand = true
+
+    local att = Instance.new("Attachment"); att.Parent = hrp
+    table.insert(flyItems, att)
+
+    local lv = Instance.new("LinearVelocity")
+    lv.Attachment0            = att
+    lv.MaxForce               = math.huge
+    lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+    lv.VectorVelocity         = Vector3.zero
+    lv.Parent                 = hrp
+    table.insert(flyItems, lv)
+
+    local ao = Instance.new("AlignOrientation")
+    ao.Mode               = Enum.OrientationAlignmentMode.OneAttachment
+    ao.Attachment0        = att
+    ao.MaxTorque          = math.huge
+    ao.MaxAngularVelocity = math.huge
+    ao.Responsiveness     = 200
+    ao.Parent             = hrp
+    table.insert(flyItems, ao)
+
+    flyConn = RunService.Heartbeat:Connect(function()
+        if not Config.FlyMode then
+            CleanFly()
+            local c2 = LocalPlayer.Character
+            if c2 then
+                local h2 = c2:FindFirstChildOfClass("Humanoid")
+                if h2 then h2.PlatformStand = false end
+            end
+            return
+        end
+        if not hrp or not hrp.Parent then CleanFly(); return end
+
+        local cam = workspace.CurrentCamera
+        local dir = Vector3.zero
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector  end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector  end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space)     then dir += Vector3.new(0, 1, 0)  end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then dir += Vector3.new(0, -1, 0) end
+
+        lv.VectorVelocity = if dir.Magnitude > 0 then dir.Unit * Config.FlySpeed else Vector3.zero
+        ao.CFrame = cam.CFrame
+        if hrp.Position.Y > 0 then lastSafePos = hrp.Position end
+    end)
+end
+
+local function StopFly()
+    Config.FlyMode = false
+    CleanFly()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.PlatformStand = false end
+end
+
+-- ══════════════════════════════════
+--              GUI
+-- ══════════════════════════════════
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name           = "KebalGUI"
+ScreenGui.ResetOnSpawn   = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.DisplayOrder   = 999
+-- TIDAK pakai IgnoreGuiInset (penyebab GUI tidak muncul di Delta HP)
+ScreenGui.Parent         = GuiParent
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name             = "MainFrame"
+MainFrame.Size             = UDim2.new(0, 270, 0, 400)
+MainFrame.Position         = UDim2.new(0.5, -135, 0, 60) -- tengah atas layar
+MainFrame.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
+MainFrame.BorderSizePixel  = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Parent           = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(0, 160, 255); Stroke.Thickness = 1.5; Stroke.Parent = MainFrame
+
+local GlowBar = Instance.new("Frame")
+GlowBar.Size = UDim2.new(1,0,0,2); GlowBar.BackgroundColor3 = Color3.fromRGB(0,160,255)
+GlowBar.BorderSizePixel = 0; GlowBar.Parent = MainFrame
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Name = "TitleBar"
+TitleBar.Size = UDim2.new(1,0,0,50); TitleBar.BackgroundColor3 = Color3.fromRGB(8,12,24)
+TitleBar.BorderSizePixel = 0; TitleBar.Parent = MainFrame
+
+local TL = Instance.new("TextLabel")
+TL.Size = UDim2.new(1,-90,0,28); TL.Position = UDim2.new(0,14,0,5)
+TL.BackgroundTransparency = 1; TL.Text = "🌊  ESCAPE TSUNAMI"
+TL.TextColor3 = Color3.fromRGB(255,255,255); TL.TextSize = 15
+TL.Font = Enum.Font.GothamBold; TL.TextXAlignment = Enum.TextXAlignment.Left; TL.Parent = TitleBar
+
+local SL = Instance.new("TextLabel")
+SL.Size = UDim2.new(1,-90,0,14); SL.Position = UDim2.new(0,14,0,30)
+SL.BackgroundTransparency = 1; SL.Text = "v5.1 • By Alfian"
+SL.TextColor3 = Color3.fromRGB(0,160,255); SL.TextSize = 10
+SL.Font = Enum.Font.Gotham; SL.TextXAlignment = Enum.TextXAlignment.Left; SL.Parent = TitleBar
+
+-- Tombol Close
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0,34,0,34); CloseBtn.Position = UDim2.new(1,-42,0.5,-17)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(220,50,80); CloseBtn.Text = "✕"
+CloseBtn.TextColor3 = Color3.fromRGB(255,255,255); CloseBtn.TextSize = 16
+CloseBtn.Font = Enum.Font.GothamBold; CloseBtn.BorderSizePixel = 0
+CloseBtn.ZIndex = 999; CloseBtn.Parent = TitleBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0,6)
+
+-- Tombol Minimize
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0,34,0,34); MinBtn.Position = UDim2.new(1,-82,0.5,-17)
+MinBtn.BackgroundColor3 = Color3.fromRGB(20,30,50); MinBtn.Text = "−"
+MinBtn.TextColor3 = Color3.fromRGB(200,220,255); MinBtn.TextSize = 18
+MinBtn.Font = Enum.Font.GothamBold; MinBtn.BorderSizePixel = 0
+MinBtn.ZIndex = 999; MinBtn.Parent = TitleBar
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0,6)
+
+local ScrollFrame = Instance.new("ScrollingFrame")
+ScrollFrame.Size = UDim2.new(1,0,1,-55); ScrollFrame.Position = UDim2.new(0,0,0,55)
+ScrollFrame.BackgroundTransparency = 1; ScrollFrame.BorderSizePixel = 0
+ScrollFrame.ScrollBarThickness = 3; ScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(0,160,255)
+ScrollFrame.CanvasSize = UDim2.new(0,0,0,0); ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ScrollFrame.Parent = MainFrame
+
+local ULL = Instance.new("UIListLayout")
+ULL.Padding = UDim.new(0,6); ULL.HorizontalAlignment = Enum.HorizontalAlignment.Center; ULL.Parent = ScrollFrame
+
+local UPad = Instance.new("UIPadding")
+UPad.PaddingTop = UDim.new(0,10); UPad.PaddingBottom = UDim.new(0,10); UPad.Parent = ScrollFrame
+
+local ACCENT = Color3.fromRGB(0, 160, 255)
+local OFF_BG = Color3.fromRGB(20, 30, 50)
+
+local function Header(txt)
+    local f = Instance.new("TextLabel")
+    f.Size = UDim2.new(0,245,0,20); f.BackgroundTransparency = 1
+    f.Text = "  "..txt; f.TextColor3 = ACCENT; f.TextSize = 11
+    f.Font = Enum.Font.GothamBold; f.TextXAlignment = Enum.TextXAlignment.Left; f.Parent = ScrollFrame
+end
+
+local function Toggle(label, cb)
+    local isOn = false
+    local F = Instance.new("Frame")
+    F.Size = UDim2.new(0,245,0,44); F.BackgroundColor3 = Color3.fromRGB(14,20,34)
+    F.BorderSizePixel = 0; F.Parent = ScrollFrame
+    Instance.new("UICorner", F).CornerRadius = UDim.new(0,8)
+
+    local Lbl = Instance.new("TextLabel")
+    Lbl.Size = UDim2.new(1,-65,1,0); Lbl.Position = UDim2.new(0,12,0,0)
+    Lbl.BackgroundTransparency = 1; Lbl.Text = label
+    Lbl.TextColor3 = Color3.fromRGB(210,225,245); Lbl.TextSize = 12
+    Lbl.Font = Enum.Font.Gotham; Lbl.TextXAlignment = Enum.TextXAlignment.Left; Lbl.Parent = F
+
+    local Bg = Instance.new("Frame")
+    Bg.Size = UDim2.new(0,44,0,24); Bg.Position = UDim2.new(1,-54,0.5,-12)
+    Bg.BackgroundColor3 = OFF_BG; Bg.BorderSizePixel = 0; Bg.Parent = F
+    Instance.new("UICorner", Bg).CornerRadius = UDim.new(1,0)
+
+    local Knob = Instance.new("Frame")
+    Knob.Size = UDim2.new(0,18,0,18); Knob.Position = UDim2.new(0,3,0.5,-9)
+    Knob.BackgroundColor3 = Color3.fromRGB(80,110,150); Knob.BorderSizePixel = 0; Knob.Parent = Bg
+    Instance.new("UICorner", Knob).CornerRadius = UDim.new(1,0)
+
+    local Hit = Instance.new("TextButton")
+    Hit.Size = UDim2.new(1,0,1,0); Hit.BackgroundTransparency = 1; Hit.Text = ""; Hit.Parent = F
+
+    Hit.MouseButton1Click:Connect(function()
+        isOn = not isOn
+        local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
+        if isOn then
+            TweenService:Create(Bg,   ti, {BackgroundColor3 = ACCENT}):Play()
+            TweenService:Create(Knob, ti, {Position = UDim2.new(0,23,0.5,-9), BackgroundColor3 = Color3.fromRGB(255,255,255)}):Play()
+        else
+            TweenService:Create(Bg,   ti, {BackgroundColor3 = OFF_BG}):Play()
+            TweenService:Create(Knob, ti, {Position = UDim2.new(0,3,0.5,-9),  BackgroundColor3 = Color3.fromRGB(80,110,150)}):Play()
+        end
+        cb(isOn)
+    end)
+end
+
+local function Slider(label, mn, mx, def, cb)
+    local F = Instance.new("Frame")
+    F.Size = UDim2.new(0,245,0,55); F.BackgroundColor3 = Color3.fromRGB(14,20,34)
+    F.BorderSizePixel = 0; F.Parent = ScrollFrame
+    Instance.new("UICorner", F).CornerRadius = UDim.new(0,8)
+
+    local Lbl = Instance.new("TextLabel")
+    Lbl.Size = UDim2.new(0.6,0,0,20); Lbl.Position = UDim2.new(0,12,0,8)
+    Lbl.BackgroundTransparency = 1; Lbl.Text = label
+    Lbl.TextColor3 = Color3.fromRGB(210,225,245); Lbl.TextSize = 11
+    Lbl.Font = Enum.Font.Gotham; Lbl.TextXAlignment = Enum.TextXAlignment.Left; Lbl.Parent = F
+
+    local ValLbl = Instance.new("TextLabel")
+    ValLbl.Size = UDim2.new(0.4,-12,0,20); ValLbl.Position = UDim2.new(0.6,0,0,8)
+    ValLbl.BackgroundTransparency = 1; ValLbl.Text = tostring(def)
+    ValLbl.TextColor3 = ACCENT; ValLbl.TextSize = 11
+    ValLbl.Font = Enum.Font.GothamBold; ValLbl.TextXAlignment = Enum.TextXAlignment.Right; ValLbl.Parent = F
+
+    local Track = Instance.new("Frame")
+    Track.Size = UDim2.new(1,-24,0,5); Track.Position = UDim2.new(0,12,1,-18)
+    Track.BackgroundColor3 = OFF_BG; Track.BorderSizePixel = 0; Track.Parent = F
+    Instance.new("UICorner", Track).CornerRadius = UDim.new(1,0)
+
+    local Fill = Instance.new("Frame")
+    Fill.Size = UDim2.new((def-mn)/(mx-mn),0,1,0); Fill.BackgroundColor3 = ACCENT
+    Fill.BorderSizePixel = 0; Fill.Parent = Track
+    Instance.new("UICorner", Fill).CornerRadius = UDim.new(1,0)
+
+    local Handle = Instance.new("Frame")
+    Handle.Size = UDim2.new(0,14,0,14); Handle.Position = UDim2.new((def-mn)/(mx-mn),-7,0.5,-7)
+    Handle.BackgroundColor3 = Color3.fromRGB(255,255,255); Handle.BorderSizePixel = 0; Handle.Parent = Track
+    Instance.new("UICorner", Handle).CornerRadius = UDim.new(1,0)
+
+    local Drag = false
+    local Hit2 = Instance.new("TextButton")
+    Hit2.Size = UDim2.new(1,12,1,20); Hit2.Position = UDim2.new(0,-6,0,-10)
+    Hit2.BackgroundTransparency = 1; Hit2.Text = ""; Hit2.Parent = Track
+
+    Hit2.MouseButton1Down:Connect(function() Drag = true end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then Drag = false end
+    end)
+    RunService.RenderStepped:Connect(function()
+        if not Drag then return end
+        local pct = math.clamp((UserInputService:GetMouseLocation().X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
+        local val = math.floor(mn + pct*(mx-mn))
+        Fill.Size = UDim2.new(pct,0,1,0); Handle.Position = UDim2.new(pct,-7,0.5,-7)
+        ValLbl.Text = tostring(val); cb(val)
+    end)
+end
+
+-- ══════════════════════════════════
+--           ITEM LIST
+-- ══════════════════════════════════
+Header("── SURVIVAL ────────────────")
+
+Toggle("🛡️  God Mode (Kebal Tsunami)", function(on)
+    Config.GodMode = on
+    if on then
+        GodLoop()
+    else
+        StopGodLoop()
+    end
+end)
+
+Toggle("🐰  Infinite Jump", function(on)
+    Config.InfJump = on
+end)
+
+Toggle("⚡  Speed Hack", function(on)
+    Config.SpeedHack = on
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.WalkSpeed = on and Config.WalkSpeed or 16 end
+end)
+
+Header("── MOVEMENT ─────────────────")
+
+Toggle("🦅  Fly Mode", function(on)
+    Config.FlyMode = on
+    if on then StartFly() else StopFly() end
+end)
+
+Toggle("🌀  No Clip", function(on)
+    Config.NoClip = on
+end)
+
+Header("── SLIDERS ──────────────────")
+
+Slider("🏃 WalkSpeed", 16, 250, 16, function(v)
+    Config.WalkSpeed = v
+    if Config.SpeedHack then
+        local char = LocalPlayer.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = v end
+        end
+    end
+end)
+
+Slider("🦘 JumpPower", 50, 300, 50, function(v)
+    Config.JumpPower = v
+    local char = LocalPlayer.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.JumpPower = v end
+    end
+end)
+
+Slider("🦅 FlySpeed", 20, 200, 60, function(v)
+    Config.FlySpeed = v
+end)
+
+-- ══════════════════════════════════
+--       DRAG (support touch HP)
+-- ══════════════════════════════════
+do
+    local drag, dIn, dStart, dPos = false, nil, nil, nil
+
+    TitleBar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+        or i.UserInputType == Enum.UserInputType.Touch then
+            drag = true; dStart = i.Position; dPos = MainFrame.Position
+            i.Changed:Connect(function()
+                if i.UserInputState == Enum.UserInputState.End then drag = false end
+            end)
+        end
+    end)
+    TitleBar.InputChanged:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseMovement
+        or i.UserInputType == Enum.UserInputType.Touch then
+            dIn = i
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if i == dIn and drag and dStart and dPos then
+            local d = i.Position - dStart
+            MainFrame.Position = UDim2.new(
+                dPos.X.Scale, dPos.X.Offset + d.X,
+                dPos.Y.Scale, dPos.Y.Offset + d.Y
+            )
+        end
+    end)
+end
+
+-- ══════════════════════════════════
+--     CLOSE & MINIMIZE — FIXED
+-- ══════════════════════════════════
+local minimized = false
+
+CloseBtn.MouseButton1Click:Connect(function()
+    StopGodLoop(); StopFly(); ScreenGui:Destroy()
+end)
+CloseBtn.TouchTap:Connect(function()
+    StopGodLoop(); StopFly(); ScreenGui:Destroy()
+end)
+
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    TweenService:Create(MainFrame, TweenInfo.new(0.2), {
+        Size = minimized and UDim2.new(0,270,0,50) or UDim2.new(0,270,0,400)
+    }):Play()
+    MinBtn.Text = minimized and "+" or "−"
+end)
+MinBtn.TouchTap:Connect(function()
+    minimized = not minimized
+    TweenService:Create(MainFrame, TweenInfo.new(0.2), {
+        Size = minimized and UDim2.new(0,270,0,50) or UDim2.new(0,270,0,400)
+    }):Play()
+    MinBtn.Text = minimized and "+" or "−"
+end)
+
+-- ══════════════════════════════════
+--     HEARTBEAT — NO CLIP ONLY
+-- ══════════════════════════════════
+RunService.Heartbeat:Connect(function()
+    if not Config.NoClip then return end
+    local char = LocalPlayer.Character
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then p.CanCollide = false end
+    end
+end)
+
+-- Infinite Jump
+UserInputService.JumpRequest:Connect(function()
+    if not Config.InfJump then return end
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+end)
+
+print("[Escape Tsunami v5.1] GUI loaded! Parent: " .. GuiParent.N
